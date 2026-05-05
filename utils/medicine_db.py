@@ -21,16 +21,7 @@ except ImportError:
 # ── Loader ────────────────────────────────────────────────────────────────────
  
 def load_medicine_db(yolo_class_names: list = None) -> list:
-    """
-    Load canonical medicine names from MEDICINE_DB_PATH (CSV, column 'name').
-    Falls back to yolo_class_names if the CSV is missing.
-    Always deduplicates and upper-cases.
- 
-    Parameters
-    ----------
-    yolo_class_names : list of strings from medicine_id_model.names.values()
-                       used as a baseline safety net.
-    """
+
     names = set()
  
     if os.path.exists(MEDICINE_DB_PATH):
@@ -46,6 +37,7 @@ def load_medicine_db(yolo_class_names: list = None) -> list:
                 if str(v).strip()
             )
             print(f"[INFO] Loaded {len(names)} medicine names from '{MEDICINE_DB_PATH}'")
+            print(f"INFO: {names}")
         except Exception as exc:
             print(f"[WARN] Could not read medicine DB: {exc}")
     else:
@@ -140,8 +132,6 @@ def db_match(text: str, db: list, threshold: float = DB_LOW_THRESHOLD):
                     return name, 80.0   # fixed MEDIUM score — no real scoring
         return None, 0.0
  
- 
-# ── Helpers ───────────────────────────────────────────────────────────────────
  
 def db_confidence_tier(score: float) -> str:
     """Convert a raw fuzzy score to HIGH / MEDIUM / NONE."""
