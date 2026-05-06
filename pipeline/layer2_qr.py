@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 import zxingcpp
- 
+import pandas as pd
  
 def preprocess_qr(crop: np.ndarray):
     """
@@ -37,6 +37,11 @@ def layer2_read_qr(crop: np.ndarray) -> str | None:
     for img in preprocess_qr(crop):
         result = zxingcpp.read_barcodes(img)
         if result:
-            return result[0].text
+            df = pd.read_excel('Medicine_name_db.xlsx')
+            matching_dict = dict(zip(df['item'], df['ชื่อยา']))
+            original = result[0].text
+            clean_result = original.split('@')[0]
+            drug_name = matching_dict.get(clean_result, "Not Found")
+            return drug_name
  
     return None

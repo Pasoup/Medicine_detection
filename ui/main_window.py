@@ -26,7 +26,7 @@ from PySide6.QtGui import (
     QLinearGradient, QBrush, QFontDatabase, QIcon,
 )
 
-# ── Colour tokens ─────────────────────────────────────────────────────────────
+# Colour tokens ----------------------------------
 C = {
     "bg":           "#0a0c0f",
     "surface":      "#111318",
@@ -47,7 +47,7 @@ C = {
     "mono":         "#94a3b8",        # monospace label colour
 }
 
-# ── Stylesheet ─────────────────────────────────────────────────────────────────
+# Stylesheet ----------------------------------
 STYLESHEET = f"""
 QMainWindow, QWidget {{
     background-color: {C['bg']};
@@ -201,8 +201,6 @@ QSplitter::handle {{
 """
 
 
-# ── Pill badge widget ─────────────────────────────────────────────────────────
-
 class Badge(QLabel):
     STYLES = {
         "HIGH":           (C["green"],   C["green_dim"],  "HIGH"),
@@ -235,8 +233,6 @@ class Badge(QLabel):
         self.setFixedHeight(20)
 
 
-# ── Expected medicine row ─────────────────────────────────────────────────────
-
 class ExpectedRow(QWidget):
     removed = Signal(str)
 
@@ -254,8 +250,11 @@ class ExpectedRow(QWidget):
         dot.setStyleSheet(f"color: {C['accent']}; font-size: 8px;")
         dot.setFixedWidth(12)
 
-        # Name
+        # Name — constrain width so long names never push the delete button off
         self.name_lbl = QLabel(name.upper())
+        self.name_lbl.setMinimumWidth(0)
+        self.name_lbl.setMaximumWidth(200)
+        self.name_lbl.setToolTip(name.upper())   # show full name on hover
         self.name_lbl.setStyleSheet(f"""
             color: {C['text']};
             font-family: 'JetBrains Mono', 'Consolas', monospace;
@@ -276,7 +275,8 @@ class ExpectedRow(QWidget):
         self.remove_btn.clicked.connect(lambda: self.removed.emit(self.name))
 
         layout.addWidget(dot)
-        layout.addWidget(self.name_lbl, 1)
+        layout.addWidget(self.name_lbl)
+        layout.addStretch(1)
         layout.addWidget(self.badge_container)
         layout.addWidget(self.remove_btn)
 
@@ -316,8 +316,6 @@ class ExpectedRow(QWidget):
             }}
         """)
 
-
-# ── Result row (what scanner actually found) ──────────────────────────────────
 
 class ResultRow(QWidget):
     def __init__(self, box_id: int, found_name: str,
@@ -371,7 +369,6 @@ class ResultRow(QWidget):
         """)
 
 
-# ── Live camera thread ────────────────────────────────────────────────────────
 
 class CameraThread(QThread):
     """
@@ -413,7 +410,6 @@ class CameraThread(QThread):
         self.wait()
 
 
-# ── Camera view widget ────────────────────────────────────────────────────────
 
 class CameraView(QLabel):
     """
@@ -423,7 +419,7 @@ class CameraView(QLabel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAlignment(Qt.AlignCenter)
-        self.setMinimumHeight(300)
+        self.setMinimumSize(400,400)
         self.setStyleSheet(f"""
             QLabel {{
                 background-color: {C['surface']};
@@ -431,7 +427,7 @@ class CameraView(QLabel):
                 border-radius: 10px;
             }}
         """)
-        self._frozen    = False   # True while showing annotated result
+        self._frozen    = False  
         self._overlay   = False   # True while scanning (draws indicator)
         self._last_frame = None
 
@@ -575,8 +571,6 @@ class ScanWorker(QThread):
             )))
             from main import run_pipeline
 
-            # If we have a live frame from the camera, save it to a temp file
-            # so run_pipeline can load it via cv2.imread (cleanest integration)
             temp_path = None
             if self.frame is not None and self.image_path is None:
                 tmp = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
@@ -645,14 +639,14 @@ class ScanWorker(QThread):
             self.error.emit(traceback.format_exc())
 
 
-# ── Summary bar ───────────────────────────────────────────────────────────────
+# Summary bar ----------------------------------
 
 class SummaryBar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("card")
         self.setFixedHeight(64)
-
+ 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(20, 0, 20, 0)
         layout.setSpacing(32)
@@ -704,7 +698,7 @@ class SummaryBar(QFrame):
         self.ts_lbl.setText(datetime.now().strftime("Last scan  %H:%M:%S"))
 
 
-# ── Main window ───────────────────────────────────────────────────────────────
+# Main window  ----------------------------------
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -714,10 +708,10 @@ class MainWindow(QMainWindow):
         self.resize(1280, 800)
         self._expected_rows: dict[str, ExpectedRow] = {}
         self._worker = None
+        self._scanning = False
         self._annotated_path = None
         self._build_ui()
-
-        # ── Start live camera feed ─────────────────────────────────────────────
+        
         # from config import CAM_INDEX, CAM_WIDTH, CAM_HEIGHT
         self._cam_thread = CameraThread(
             cam_index = 0,
@@ -735,7 +729,7 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # ── Top bar ───────────────────────────────────────────────────────────
+        # Top bar ----------------------------------
         topbar = QFrame()
         topbar.setFixedHeight(52)
         topbar.setStyleSheet(f"""
@@ -747,7 +741,7 @@ class MainWindow(QMainWindow):
         tb_layout = QHBoxLayout(topbar)
         tb_layout.setContentsMargins(24, 0, 24, 0)
 
-        logo = QLabel("◈  MEDVERIFY")
+        logo = QLabel("*  MEDVERIFY")
         logo.setStyleSheet(f"""
             color: {C['text']};
             font-size: 14px;
@@ -768,12 +762,12 @@ class MainWindow(QMainWindow):
         tb_layout.addWidget(self.status_dot)
         root_layout.addWidget(topbar)
 
-        # ── Body ──────────────────────────────────────────────────────────────
+        # Body  ----------------------------------
         body = QSplitter(Qt.Horizontal)
         body.setHandleWidth(1)
         body.setChildrenCollapsible(False)
 
-        # ── LEFT PANEL — Expected medicines ───────────────────────────────────
+        # LEFT PANEL — Expected medicines ----------------------------------
         left = QWidget()
         left.setMinimumWidth(300)
         left.setMaximumWidth(400)
@@ -788,7 +782,6 @@ class MainWindow(QMainWindow):
         sub.setStyleSheet(f"color: {C['text_dim']}; font-size: 12px;")
         sub.setWordWrap(True)
 
-        # Add input row
         add_row = QHBoxLayout()
         add_row.setSpacing(8)
         self.add_input = QLineEdit()
@@ -801,7 +794,7 @@ class MainWindow(QMainWindow):
         add_row.addWidget(self.add_input)
         add_row.addWidget(add_btn)
 
-        # List container
+       
         self.list_container = QVBoxLayout()
         self.list_container.setSpacing(4)
         self.list_container.setAlignment(Qt.AlignTop)
@@ -815,11 +808,10 @@ class MainWindow(QMainWindow):
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
-        # Count label
+       
         self.count_lbl = QLabel("0 medicines listed")
         self.count_lbl.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px;")
 
-        # Clear all
         clear_btn = QPushButton("Clear All")
         clear_btn.setObjectName("ghost")
         clear_btn.clicked.connect(self._clear_all)
@@ -835,7 +827,7 @@ class MainWindow(QMainWindow):
         left_layout.addWidget(scroll, 1)
         left_layout.addLayout(bottom_row)
 
-        # ── CENTRE PANEL — Camera + scan button ───────────────────────────────
+       
         centre = QWidget()
         centre_layout = QVBoxLayout(centre)
         centre_layout.setContentsMargins(10, 20, 10, 20)
@@ -847,13 +839,13 @@ class MainWindow(QMainWindow):
         self.camera_view = CameraView()
         self.camera_view.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-        # Scan button
+
         self.scan_btn = QPushButton("⬤  SCAN NOW")
         self.scan_btn.setObjectName("scan_btn")
         self.scan_btn.setFixedHeight(52)
         self.scan_btn.clicked.connect(self._start_scan)
 
-        # Hint
+
         hint = QLabel("Position all medicine boxes within the camera frame, then press SCAN.")
         hint.setStyleSheet(f"color: {C['text_dim']}; font-size: 11px;")
         hint.setWordWrap(True)
@@ -864,7 +856,7 @@ class MainWindow(QMainWindow):
         centre_layout.addWidget(self.scan_btn)
         centre_layout.addWidget(hint)
 
-        # ── RIGHT PANEL — Scan results ────────────────────────────────────────
+        # RIGHT PANEL — Scan results ----------------------------------
         right = QWidget()
         right.setMinimumWidth(280)
         right.setMaximumWidth(420)
@@ -900,7 +892,6 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(res_title)
         right_layout.addWidget(res_scroll, 1)
 
-        # Summary bar (lives below the splitter)
         self.summary_bar = SummaryBar()
 
         body.addWidget(left)
@@ -911,7 +902,6 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(body, 1)
         root_layout.addWidget(self.summary_bar)
 
-    # ── Logic ─────────────────────────────────────────────────────────────────
 
     def _add_medicine(self):
         name = self.add_input.text().strip().upper()
@@ -947,21 +937,25 @@ class MainWindow(QMainWindow):
             self.scan_btn.setEnabled(False)
 
     def _start_scan(self):
+        if self._scanning:
+            return
         if not self._expected_rows:
             return
+ 
+        self._scanning = True
 
-        # Clear old results — never delete the placeholder, just hide it
+
         for i in reversed(range(self.result_container.count())):
             w = self.result_container.itemAt(i).widget()
             if w and w is not self.result_placeholder:
                 w.deleteLater()
         self.result_placeholder.hide()
 
-        # Reset row badges
+       
         for row in self._expected_rows.values():
             row.set_status("SCANNING")
 
-        # Update UI state
+      
         self.scan_btn.setEnabled(False)
         self.scan_btn.setText("SCANNING…")
         self.status_dot.setText("●  SCANNING")
@@ -972,16 +966,17 @@ class MainWindow(QMainWindow):
             letter-spacing: 1px;
         """)
 
-        # Grab the current frame from the live feed
         current_frame = self.camera_view.get_last_frame()
         self.camera_view.start_scan()
 
-        # Launch worker with the captured frame — no manual snapshot needed
+        self._cleanup_worker()
+        
         expected_list = list(self._expected_rows.keys())
         self._worker = ScanWorker(expected_list, frame=current_frame)
         self._worker.finished.connect(self._on_scan_done)
         self._worker.error.connect(self._on_scan_error)
         self._worker.result_image.connect(self._on_result_image)
+
         self._worker.start()
 
     def _on_result_image(self, path: str):
@@ -990,7 +985,9 @@ class MainWindow(QMainWindow):
         self.camera_view.show_result(path)
 
     def _on_scan_done(self, verdicts: list):
-        # If result_image wasn't emitted (no annotated file), show text fallback
+        
+        self._scanning = False
+        self._worker = None
         if not self._annotated_path:
             self.camera_view.show_result()
 
@@ -1004,15 +1001,15 @@ class MainWindow(QMainWindow):
             letter-spacing: 1px;
         """)
 
-        # Resume live feed after 4 seconds so user can see the annotated result
+       
         QTimer.singleShot(4000, self._resume_camera)
 
-        # Build lookup from scan results
+       
         found: dict[str, dict] = {}
         for v in verdicts:
             found[v["final_name"].upper()] = v
 
-        # Update expected rows
+      
         for name, row in self._expected_rows.items():
             if name in found:
                 status = found[name].get("scan_status", "MATCHED")
@@ -1020,7 +1017,7 @@ class MainWindow(QMainWindow):
             else:
                 row.set_status("MISSING")
 
-        # Populate results panel
+       
         for v in verdicts:
             res_row = ResultRow(
                 box_id      = v["box_id"],
@@ -1030,7 +1027,7 @@ class MainWindow(QMainWindow):
             )
             self.result_container.addWidget(res_row)
 
-        # Update summary bar
+    
         all_verdicts = list(verdicts)
         for name in self._expected_rows:
             if name.upper() not in found:
@@ -1058,6 +1055,8 @@ class MainWindow(QMainWindow):
         """)
 
     def _on_scan_error(self, msg: str):
+        self._scanning = False
+        self._worker = None
         self.scan_btn.setEnabled(True)
         self.scan_btn.setText("⬤  SCAN NOW")
         self.status_dot.setText("●  ERROR")
@@ -1072,13 +1071,29 @@ class MainWindow(QMainWindow):
         self.result_container.addWidget(err)
         self.camera_view.resume_live()
 
+
+    def _cleanup_worker(self):
+        if self._worker is None:
+            print("[Worker] No previous worker to clean up.")
+            return
+        worker = self._worker
+        self._worker = None
+        try:
+            worker.finished.disconnect()
+            worker.error.disconnect()
+            worker.result_image.disconnect()
+        except RuntimeError:
+            print("[Worker] C++ object already deleted — skipping cleanup.")
+            pass
+            
+        self._worker = None
     def closeEvent(self, event):
-        """Stop camera thread cleanly when window is closed."""
+        self._cleanup_worker()
         self._cam_thread.stop()
         event.accept()
 
 
-# ── Entry point ───────────────────────────────────────────────────────────────
+# Entry point ----------------------------------
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

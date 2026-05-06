@@ -1,6 +1,3 @@
-# =============================================================================
-#  main.py — entry point
-#
 #  Responsibilities:
 #    - Load models and medicine DB (once, at startup)
 #    - Capture or load a frame
@@ -8,7 +5,7 @@
 #    - Print report and save annotated result
 #
 #  This file contains NO business logic — it only orchestrates.
-# =============================================================================
+
 
 import sys
 import cv2
@@ -16,18 +13,16 @@ from datetime import datetime
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-# ── Config ────────────────────────────────────────────────────────────────────
 from config import (
     BOX_CLASS_ID, QR_CLASS_ID,
     CAM_INDEX, CAM_WIDTH, CAM_HEIGHT,
     LOG_DIR,
 )
 
-# ── Utilities ─────────────────────────────────────────────────────────────────
+
 from utils.image       import put_text
 from utils.medicine_db import load_medicine_db
 
-# ── Pipeline layers ───────────────────────────────────────────────────────────
 from pipeline.layer1_detect import load_layer1_model, layer1_detect
 from pipeline.layer2_qr     import layer2_read_qr
 from pipeline.layer3_ocr    import layer3_read_label
@@ -42,7 +37,6 @@ import os
 os.makedirs(LOG_DIR, exist_ok=True)
 
 
-# ── Startup: load models and DB once ─────────────────────────────────────────
 print("═" * 50)
 print("  INITIALISING")
 print("═" * 50)
@@ -52,7 +46,6 @@ medicine_db  = load_medicine_db(yolo_class_names=LAYER4_CLASS_NAMES)
 print(f"  Medicine DB: {len(medicine_db)} entries loaded.")
 
 
-# ── Frame acquisition ─────────────────────────────────────────────────────────
 
 def acquire_frame(image_path: str = None):
     """Load from file or capture from camera. Returns ndarray or None."""
@@ -93,8 +86,38 @@ def acquire_frame(image_path: str = None):
     cv2.destroyAllWindows()
     return frame
 
+def best_ocr_label(ocr_texts: list, medicine_db: list, threshold: float = 85.0) -> str:
+    """
+    Given multiple OCR label strings from one box, return the one that scores
+    highest against the medicine DB (fuzzy match >= threshold).
+ 
+    Falls back to the first label if nothing clears the threshold, so behaviour
+    is identical to before when only one label is present.
+    """
+    from utils.medicine_db import db_match, normalize_ocr
+    if not ocr_texts:
+        return ""
+    if len(ocr_texts) == 1:
+        return ocr_texts[0]
+ 
+    best_text  = ocr_texts[0]
+    best_score = 0.0
+ 
+    for text in ocr_texts:
+        if not text or not text.strip():
+            continue
+        _, score = db_match(normalize_ocr(text.lower()), medicine_db,
+                            threshold=threshold)
+        print(f"    [OCR pick]  '{text}'  score={score:.0f}")
+        if score > best_score:
+            best_score = score
+            best_text  = text
+ 
+    print(f"    [OCR pick]  → selected '{best_text}' (score={best_score:.0f})")
+    return best_text
 
-# ── Main pipeline ─────────────────────────────────────────────────────────────
+
+# ── Main pipeline 
 
 def run_pipeline(image_path: str = None, show_window: bool = True):
     frame = acquire_frame(image_path)
@@ -102,7 +125,7 @@ def run_pipeline(image_path: str = None, show_window: bool = True):
         print("[WARN] No frame captured — exiting.")
         return None, None
 
-    # ── Layer 1 — shape detection ─────────────────────────────────────────────
+    # ── Layer 1 — shape detection
     print("\n" + "═" * 50)
     print("  LAYER 1 — Shape Detection")
     print("═" * 50)
@@ -127,7 +150,7 @@ def run_pipeline(image_path: str = None, show_window: bool = True):
             contents.append(d)
     print(f"  Tracked {len(boxes)} container box(es).")
 
-    # ── Layer 2 & 3 — read QR codes and text labels ───────────────────────────
+    # ── Layer 2 & 3 — read QR codes and text labels 
     for i, d in enumerate(contents):
         if d["cls"] == QR_CLASS_ID:
             print(f"\n  LAYER 2 — QR/Barcode [{i+1}/{len(contents)}]")
@@ -167,13 +190,13 @@ def run_pipeline(image_path: str = None, show_window: bool = True):
         if not assigned:
             print(f"    [WARN] {d['label']} not inside any detected box!")
 
-    # ── Layer 4 — full-frame medicine ID ─────────────────────────────────────
+    # ── Layer 4 — full-frame medicine ID 
     print("\n" + "═" * 50)
     print("  LAYER 4 — Full-Frame Medicine ID")
     print("═" * 50)
     layer4_detections = layer4_scan_full_frame(frame)
 
-    # ── Final report ──────────────────────────────────────────────────────────
+    # ── Final report
     print("\n" + "═" * 50)
     print("  FINAL SCAN REPORT")
     print("═" * 50)
@@ -195,8 +218,8 @@ def run_pipeline(image_path: str = None, show_window: bool = True):
         all_qr_texts = [
             qr for qr in b["qrs"] if qr and qr != "[decode failed]"
         ]
-        # Consensus currently expects a single joined string for OCR
-        ocr_input = all_ocr_texts[0] if all_ocr_texts else ""
+       
+        ocr_input = best_ocr_label(all_ocr_texts, medicine_db, threshold=85.0)
 
         verdict = consensus_check(
             ocr_texts   = [ocr_input],
@@ -234,7 +257,7 @@ def run_pipeline(image_path: str = None, show_window: bool = True):
         box_type = verdict["final_name"]
         inventory[box_type] = inventory.get(box_type, 0) + 1
 
-    # ── Inventory summary ─────────────────────────────────────────────────────
+
     print("\n  INVENTORY SUMMARY")
     print("═" * 50)
     for box_type, count in inventory.items():
@@ -242,20 +265,19 @@ def run_pipeline(image_path: str = None, show_window: bool = True):
         print(f"{marker}{count}x  {box_type}")
     print("  " + "-" * 40)
 
-    # ── Save annotated image ──────────────────────────────────────────────────
+   
     ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = os.path.join(LOG_DIR, f"scan_result_{ts}.jpg")
     cv2.imwrite(out_path, annotated)
     print(f"  Saved → {out_path}")
 
-    # Only show the OpenCV window when run directly from the terminal.
-    # When called from the UI, show_window=False so we don't block the Qt loop.
+   
     if show_window:
         cv2.imshow("Scan Result", annotated)
         cv2.waitKey(0)
         cv2.destroyAllWindows()
 
-    # ── Build and return verdict list for the UI ──────────────────────────────
+   
     results = []
     for b in boxes:
         v = b.get("verdict", {})
@@ -265,12 +287,12 @@ def run_pipeline(image_path: str = None, show_window: bool = True):
             "confidence":  v.get("confidence", "NONE"),
             "layer4_note": v.get("layer4_note", ""),
             "status":      v.get("status", ""),
-            # scan_status is resolved by the UI against the expected list
+            
         })
     return results, out_path
 
 
-# ── Entry point ───────────────────────────────────────────────────────────────
+# ── Entry point 
 
 if __name__ == "__main__":
     path    = sys.argv[1] if len(sys.argv) > 1 else None
